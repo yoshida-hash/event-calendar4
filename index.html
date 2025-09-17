@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>共有6ヶ月イベントカレンダー</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <!-- ▼▼▼ 新しいFirebase接続情報に差し替えました ▼▼▼ -->
+    <script>
+      const __firebase_config = JSON.stringify({
+        apiKey: "AIzaSyBXXsBVBvWCijCLOJM5-Dafk36Vizcf1Es",
+        authDomain: "suke-b509e.firebaseapp.com",
+        projectId: "suke-b509e",
+        storageBucket: "suke-b509e.firebasestorage.app",
+        messagingSenderId: "597440534741",
+        appId: "1:597440534741:web:9d6bc27b7415f2709dea5c",
+        measurementId: "G-Q4099Q5HEC"
+      });
+    </script>
+    <!-- ▲▲▲ ここまで ▲▲▲ -->
+
+    <style>
+        body { font-family: 'Noto Sans JP', sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        @media print {
+            @page { size: A3 landscape; margin: 10mm; }
+            html, body { width: 100%; height: 100%; margin: 0; padding: 0; font-size: 10pt; background: #fff; }
+            .no-print { display: none !important; }
+            .max-w-screen-2xl { max-width: 100%; height: 100%; padding: 0; margin: 0; }
+            #calendar-container { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); height: 100%; width: 100%; gap: 10px; box-sizing: border-box; }
+            .calendar-month { padding: 6px; border: 1px solid #ccc; box-shadow: none; page-break-inside: avoid; }
+            .calendar-month caption { font-size: 11pt; font-weight: bold; padding: 2px 0 4px 0; }
+            .calendar-month table { width: 100%; font-size: 8pt; table-layout: fixed; }
+            .calendar-month th { padding: 2px; }
+            .calendar-month td { height: 110px; min-width: 0; padding: 1px; vertical-align: top; border: 1px solid #eee; }
+            .calendar-month td .event-list { margin-top: 1px; }
+            .event-bar { height: 22px; font-size: 9pt; line-height: 22px; padding: 0 4px; overflow: visible !important; white-space: nowrap !important; }
+        }
+        .calendar-month td { min-width: 35px; height: 120px; }
+        .event-bar { position: absolute; z-index: 10; box-sizing: border-box; height: 22px; color: white; padding: 2px 5px; font-size: 14px; font-weight: 500; line-height: 1.3; cursor: pointer; transition: opacity 0.2s; overflow: visible; white-space: nowrap; text-shadow: 0 0 3px black, 0 0 3px black; }
+        .event-bar:hover { opacity: 0.8; }
+        .saturday { color: #3b82f6; }
+        .sunday { color: #ef4444; }
+        .today { background-color: #fefcbf; border-radius: 50%; width: 2em; height: 2em; line-height: 2em; display: inline-block; text-align: center; }
+        #loading-overlay { transition: opacity 0.3s; }
+        #status-indicator { transition: opacity 0.5s; }
+    </style>
+</head>
+<body class="bg-gray-100 p-4 lg:p-8">
+
+    <!-- ローディング表示 -->
+    <div id="loading-overlay" class="fixed inset-0 bg-white/80 backdrop-blur-sm flex items-center justify-center z-[100]">
+        <div id="loading-spinner" class="text-center">
+            <svg class="animate-spin h-8 w-8 text-blue-600 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+            <p id="loading-message" class="mt-2 text-gray-600">カレンダーを読み込んでいます...</p>
+        </div>
+        <div id="loading-error" class="text-center hidden p-4">
+             <p class="mt-2 text-red-600 font-bold">データの読み込みに失敗しました。</p>
+             <p class="mt-1 text-sm text-gray-700">オフラインモードで起動します。</p>
+        </div>
+    </div>
+
+    <div class="max-w-screen-2xl mx-auto">
+        <!-- ヘッダー -->
+        <header class="text-center mb-8 no-print">
+            <h1 class="text-3xl font-bold text-gray-800">共有6ヶ月イベントカレンダー</h1>
+            <!-- 共有情報 -->
+            <div id="share-info" class="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-lg inline-block max-w-full hidden">
+                <p class="text-sm text-gray-700 mb-2">このURLをブックマークし、他の人と共有してください。</p>
+                <div class="flex flex-col sm:flex-row items-center gap-2">
+                    <span class="font-bold text-sm">共有URL:</span>
+                    <input id="calendarUrlDisplay" type="text" readonly class="text-center sm:text-left font-mono bg-white border rounded px-2 py-1 text-gray-700 text-sm truncate w-64">
+                    <button id="copyLinkBtn" class="px-3 py-1 bg-blue-600 text-white text-sm rounded-md shadow-sm hover:bg-blue-700 whitespace-nowrap">リンクをコピー</button>
+                </div>
+            </div>
+            <div id="new-calendar-notice" class="hidden mt-4 p-3 bg-yellow-100 border border-yellow-300 text-yellow-800 rounded-lg">
+                <span class="font-bold">重要:</span> 新しいカレンダーが作成されました。次回からこのカレンダーを開くために、上のURLをブックマークしてください。
+            </div>
+            <div class="mt-4 flex justify-center items-center space-x-2 md:space-x-4 flex-wrap gap-y-2">
+                <button id="prevPeriodBtn" class="px-4 py-2 bg-white border rounded-md shadow-sm hover:bg-gray-50">&lt; 前の6ヶ月</button>
+                <h2 id="currentPeriod" class="text-2xl font-bold">2024年 1月-6月</h2>
+                <button id="nextPeriodBtn" class="px-4 py-2 bg-white border rounded-md shadow-sm hover:bg-gray-50">次の6ヶ月 &gt;</button>
+                <button onclick="window.print()" class="px-4 py-2 bg-blue-600 text-white rounded-md shadow-sm hover:bg-blue-700">このカレンダーを印刷</button>
+                <button id="openBulkAddModalBtn" class="px-4 py-2 bg-green-500 text-white rounded-md shadow-sm hover:bg-green-600">一括入力</button>
+                <button id="clearAllBtn" class="px-4 py-2 bg-red-500 text-white rounded-md shadow-sm hover:bg-red-600">全イベント削除</button>
+            </div>
+        </header>
+
+        <!-- カレンダーコンテナ -->
+        <div id="calendar-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+    </div>
+
+    <!-- 各種モーダル -->
+    <div id="eventModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden no-print z-50">
+        <div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-md"><h3 class="text-xl font-bold mb-4" id="modalTitle">イベントを編集</h3><form id="eventForm"><input type="hidden" id="eventId"><div><label for="eventName" class="block text-sm font-medium text-gray-700">イベント名</label><input type="text" id="eventName" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2" required></div><div class="mt-4"><label for="startDate" class="block text-sm font-medium text-gray-700">開始日</label><input type="date" id="startDate" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2" required></div><div class="mt-4"><label for="endDate" class="block text-sm font-medium text-gray-700">終了日</label><input type="date" id="endDate" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2" required></div><div class="mt-4"><label for="eventColor" class="block text-sm font-medium text-gray-700">色</label><input type="color" id="eventColor" value="#3b82f6" class="mt-1 block w-full h-10 border border-gray-300 rounded-md shadow-sm"></div><div class="mt-6 flex justify-between"><div><button type="button" id="deleteEventBtn" class="px-4 py-2 bg-red-600 text-white rounded-md shadow-sm hover:bg-red-700">削除</button></div><div><button type="button" id="closeModalBtn" class="px-4 py-2 bg-gray-200 rounded-md shadow-sm hover:bg-gray-300 mr-2">キャンセル</button><button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-md shadow-sm hover:bg-blue-700">保存</button></div></div></form></div>
+    </div>
+    <div id="bulkAddModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden no-print z-50">
+        <div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-lg"><h3 class="text-xl font-bold mb-4">イベントを一括入力</h3><p class="text-sm text-gray-600 mb-2">以下の形式でイベントを貼り付けてください。(1行につき1イベント)</p><p class="text-sm text-gray-800 bg-gray-100 p-2 rounded-md mb-2"><code>イベント名,開始日(YYYY-MM-DD),終了日(YYYY-MM-DD),色(任意)</code><br>例: <code>会議,2025-10-01,2025-10-01,#ff5733</code></p><div id="bulkAddErrors" class="hidden mb-4 text-sm text-red-600 bg-red-100 p-3 rounded-md"></div><textarea id="bulkEventsText" rows="10" class="w-full border border-gray-300 rounded-md p-2 font-mono text-sm" placeholder="プロジェクトA,2025-04-01,2025-04-10,#ff0000&#10;休暇,2025-08-10,2025-08-15,#3498db"></textarea><div class="mt-6 flex justify-end"><button type="button" id="closeBulkModalBtn" class="px-4 py-2 bg-gray-200 rounded-md shadow-sm hover:bg-gray-300 mr-2">キャンセル</button><button type="button" id="applyBulkAddBtn" class="px-4 py-2 bg-blue-600 text-white rounded-md shadow-sm hover:bg-blue-700">カレンダーに反映</button></div></div>
+    </div>
+    <div id="confirmModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden no-print z-50">
+        <div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-sm"><h3 class="text-xl font-bold mb-4" id="confirmTitle">確認</h3><p id="confirmMessage" class="mb-6"></p><div class="flex justify-end"><button type="button" id="cancelConfirmBtn" class="px-4 py-2 bg-gray-200 rounded-md shadow-sm hover:bg-gray-300 mr-2">キャンセル</button><button type="button" id="confirmBtn" class="px-4 py-2 bg-red-600 text-white rounded-md shadow-sm hover:bg-red-700">OK</button></div></div>
+    </div>
+    <div id="toast" class="fixed bottom-5 right-5 bg-gray-800 text-white px-6 py-3 rounded-lg shadow-lg opacity-0 transition-opacity duration-300 no-print z-50"><p id="toastMessage"></p></div>
+    
+    <!-- 状態表示 -->
+    <div id="status-indicator" class="fixed bottom-4 left-4 text-xs bg-gray-100 text-gray-600 px-3 py-1 rounded-full shadow border transition-opacity opacity-0 no-print z-50">
+        <span id="status-text"></span>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, onSnapshot, addDoc, doc, updateDoc, deleteDoc, writeBatch, query, getDocs, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firestore.js";
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            // --- DOM要素の取得 (変更なし) ---
+            const loadingOverlay = document.getElementById('loading-overlay');
+            const loadingSpinner = document.getElementById('loading-spinner');
+            const loadingError = document.getElementById('loading-error');
+            const loadingMessage = document.getElementById('loading-message');
+            const calendarContainer = document.getElementById('calendar-container');
+            const currentPeriodEl = document.getElementById('currentPeriod');
+            const prevPeriodBtn = document.getElementById('prevPeriodBtn');
+            const nextPeriodBtn = document.getElementById('nextPeriodBtn');
+            const eventModal = document.getElementById('eventModal');
+            const closeModalBtn = document.getElementById('closeModalBtn');
+            const eventForm = document.getElementById('eventForm');
+            const eventIdInput = document.getElementById('eventId');
+            const eventNameInput = document.getElementById('eventName');
+            const startDateInput = document.getElementById('startDate');
+            const endDateInput = document.getElementById('endDate');
+            const eventColorInput = document.getElementById('eventColor');
+            const deleteEventBtn = document.getElementById('deleteEventBtn');
+            const modalTitle = document.getElementById('modalTitle');
+            const bulkAddModal = document.getElementById('bulkAddModal');
+            const openBulkAddModalBtn = document.getElementById('openBulkAddModalBtn');
+            const closeBulkModalBtn = document.getElementById('closeBulkModalBtn');
+            const applyBulkAddBtn = document.getElementById('applyBulkAddBtn');
+            const bulkEventsText = document.getElementById('bulkEventsText');
+            const bulkAddErrors = document.getElementById('bulkAddErrors');
+            const clearAllBtn = document.getElementById('clearAllBtn');
+            const confirmModal = document.getElementById('confirmModal');
+            const confirmTitle = document.getElementById('confirmTitle');
+            const confirmMessage = document.getElementById('confirmMessage');
+            const cancelConfirmBtn = document.getElementById('cancelConfirmBtn');
+            const confirmBtn = document.getElementById('confirmBtn');
+            const calendarUrlDisplay = document.getElementById('calendarUrlDisplay');
+            const copyLinkBtn = document.getElementById('copyLinkBtn');
+            const shareInfo = document.getElementById('share-info');
+            const newCalendarNotice = document.getElementById('new-calendar-notice');
+            const statusIndicator = document.getElementById('status-indicator');
+            const statusText = document.getElementById('status-text');
+
+            // --- グローバル変数 ---
+            let currentYear = new Date().getFullYear();
+            let currentHalf = new Date().getMonth() < 6 ? 0 : 1;
+            let allEvents = [];
+            let confirmCallback = null;
+            let db, calendarId;
+            let unsubscribe;
+            let isFirebaseEnabled = false;
+            let loadingTimeout;
+            const LAST_CALENDAR_ID_KEY = 'last_calendar_id';
+
+            // --- UIヘルパー関数 ---
+            const showToast = (message) => {
+                const toast = document.getElementById('toast');
+                const toastMessage = document.getElementById('toastMessage');
+                toastMessage.textContent = message;
+                toast.classList.remove('opacity-0');
+                setTimeout(() => { toast.classList.add('opacity-0'); }, 3000);
+            };
+            const showConfirm = (title, message, callback) => {
+                confirmTitle.textContent = title;
+                confirmMessage.textContent = message;
+                confirmCallback = callback;
+                confirmModal.classList.remove('hidden');
+            };
+            const updateStatus = (text, isError = false) => {
+                statusText.textContent = text;
+                statusIndicator.style.backgroundColor = isError ? '#fee2e2' : '#f3f4f6';
+                statusIndicator.style.color = isError ? '#dc2626' : '#4b5563';
+                statusIndicator.classList.remove('opacity-0');
+            };
+            cancelConfirmBtn.addEventListener('click', () => { confirmModal.classList.add('hidden'); confirmCallback = null; });
+            confirmBtn.addEventListener('click', () => { if (confirmCallback) { confirmCallback(); } confirmModal.classList.add('hidden'); confirmCallback = null; });
+            const getLocalStorageKey = () => `events_local_${currentYear}`;
+            const loadEventsFromLocalStorage = () => { allEvents = JSON.parse(localStorage.getItem(getLocalStorageKey()) || '[]'); };
+            const saveEventsToLocalStorage = () => { localStorage.setItem(getLocalStorageKey(), JSON.stringify(allEvents)); };
+            function showLoadingError() {
+                loadingSpinner.classList.add('hidden');
+                loadingError.classList.remove('hidden');
+                setTimeout(() => { loadingOverlay.classList.add('opacity-0', 'pointer-events-none'); }, 3000);
+            }
+
+            // --- Firebase初期化と共有設定 ---
+            async function setupFirebase() {
+                console.log("Attempting to initialize Firebase...");
+                loadingMessage.textContent = "Firebaseに接続中...";
+                const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+                if (!firebaseConfig) { console.error("Firebase config not found."); return false; }
+                
+                try {
+                    setLogLevel('error');
+                    const app = initializeApp(firebaseConfig);
+                    console.log("Firebase App initialized.");
+                    db = getFirestore(app);
+                    const auth = getAuth(app);
+                    
+                    console.log("Attempting to sign in anonymously...");
+                    await signInAnonymously(auth);
+                    console.log("Signed in successfully. User UID:", auth.currentUser.uid);
+
+                    const urlParams = new URLSearchParams(window.location.search);
+                    let idFromUrl = urlParams.get('id');
+                    let idFromStorage = localStorage.getItem(LAST_CALENDAR_ID_KEY);
+                    let isNew = false;
+                    
+                    calendarId = idFromUrl || idFromStorage;
+
+                    if (!calendarId) {
+                        calendarId = doc(collection(db, 'temp')).id;
+                        isNew = true;
+                        console.log("No existing calendar ID. Generated new one:", calendarId);
+                    }
+
+                    localStorage.setItem(LAST_CALENDAR_ID_KEY, calendarId);
+
+                    const baseUrl = window.location.href.split('?')[0].split('#')[0];
+                    const shareableUrl = `${baseUrl}?id=${calendarId}`;
+                    
+                    if (window.location.href !== shareableUrl) {
+                        window.history.replaceState({}, '', shareableUrl);
+                    }
+
+                    if (isNew) newCalendarNotice.classList.remove('hidden');
+
+                    const copyToClipboard = () => navigator.clipboard.writeText(shareableUrl).then(() => showToast('共有リンクをコピーしました！'));
+                    copyLinkBtn.addEventListener('click', copyToClipboard);
+                    calendarUrlDisplay.addEventListener('click', copyToClipboard);
+                    calendarUrlDisplay.value = shareableUrl;
+                    shareInfo.classList.remove('hidden');
+                    console.log("Firebase setup successful.");
+                    return true;
+                } catch (error) {
+                    console.error("Firebase initialization failed:", error);
+                    return false;
+                }
+            }
+            
+            // --- リアルタイムリスナー設定 ---
+            function setupRealtimeListener() {
+                if (unsubscribe) unsubscribe();
+                console.log("Setting up Firestore listener for calendar ID:", calendarId);
+                updateStatus('データベースに接続中...');
+                loadingMessage.textContent = "イベントデータを取得中...";
+                
+                loadingTimeout = setTimeout(() => {
+                    console.error("Firestore data fetch timed out after 10 seconds.");
+                    showLoadingError();
+                    updateStatus('オフラインモード (タイムアウト)', true);
+                    isFirebaseEnabled = false;
+                    loadEventsFromLocalStorage();
+                    generateCalendar(currentYear, currentHalf);
+                }, 10000);
+
+                const eventsCollection = collection(db, 'calendars', calendarId, 'events');
+                
+                unsubscribe = onSnapshot(eventsCollection, (snapshot) => {
+                    clearTimeout(loadingTimeout);
+                    console.log("Data received from Firestore:", snapshot.size, "documents.");
+                    allEvents = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    renderEvents();
+                    updateStatus('オンライン (自動保存有効)');
+                    loadingOverlay.classList.add('opacity-0', 'pointer-events-none');
+                }, (error) => {
+                    clearTimeout(loadingTimeout);
+                    console.error("Firestore listener error:", error);
+                    alert("データの読み込みに失敗しました。Firestoreのセキュリティルールが正しく設定されているか確認してください。");
+                    showLoadingError();
+                    updateStatus('オフラインモード (エラー)', true);
+                    isFirebaseEnabled = false;
+                    loadEventsFromLocalStorage();
+                    generateCalendar(currentYear, currentHalf);
+                });
+            }
+            
+            // --- カレンダー生成 ---
+            const generateCalendar = (year, half) => {
+                calendarContainer.innerHTML = '';
+                const startMonthName = half === 0 ? 1 : 7;
+                const endMonthName = half === 0 ? 6 : 12;
+                currentPeriodEl.textContent = `${year}年 ${startMonthName}月 - ${endMonthName}月`;
+                const weekdays = ['日', '月', '火', '水', '木', '金', '土'];
+                const today = new Date();
+                const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+                const startMonthIndex = half * 6;
+                for (let i = 0; i < 6; i++) {
+                    const monthIndex = startMonthIndex + i;
+                    const monthWrapper = document.createElement('div');
+                    monthWrapper.className = 'calendar-month bg-white p-4 rounded-lg shadow-md';
+                    const table = document.createElement('table');
+                    table.className = 'w-full text-center border-collapse';
+                    table.innerHTML = `<caption class="font-bold p-2 text-lg">${year}年 ${monthIndex + 1}月</caption><thead><tr>${weekdays.map((day, i) => `<th class="p-2 border text-sm ${i === 0 ? 'sunday' : i === 6 ? 'saturday' : ''}">${day}</th>`).join('')}</tr></thead><tbody></tbody>`;
+                    const tbody = table.querySelector('tbody');
+                    const firstDay = new Date(year, monthIndex, 1);
+                    const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+                    const startDayOfWeek = firstDay.getDay();
+                    let date = 1;
+                    for (let rowIdx = 0; rowIdx < 6; rowIdx++) {
+                        if (date > daysInMonth) break;
+                        const row = document.createElement('tr');
+                        for (let j = 0; j < 7; j++) {
+                            const cell = document.createElement('td');
+                            cell.className = 'p-1 border align-top relative';
+                            if (rowIdx === 0 && j < startDayOfWeek || date > daysInMonth) {
+                                cell.innerHTML = '';
+                            } else {
+                                const fullDate = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(date).padStart(2, '0')}`;
+                                cell.dataset.date = fullDate;
+                                const daySpan = document.createElement('span');
+                                daySpan.textContent = date;
+                                if (fullDate === todayStr) daySpan.classList.add('today');
+                                if (j === 0) daySpan.classList.add('sunday', 'font-bold');
+                                if (j === 6) daySpan.classList.add('saturday', 'font-bold');
+                                cell.appendChild(daySpan);
+                                const eventContainer = document.createElement('div');
+                                eventContainer.className = 'event-list mt-1';
+                                eventContainer.style.position = 'relative';
+                                cell.appendChild(eventContainer);
+                                cell.addEventListener('click', () => openModalForDate(fullDate));
+                                date++;
+                            }
+                            row.appendChild(cell);
+                        }
+                        tbody.appendChild(row);
+                    }
+                    monthWrapper.appendChild(table);
+                    calendarContainer.appendChild(monthWrapper);
+                }
+                renderEvents();
+            };
+            
+            // --- イベント描画 ---
+            const renderEvents = () => {
+                document.querySelectorAll('.event-bar').forEach(el => el.remove());
+                const visibleEvents = allEvents.filter(event => {
+                    const eventStartDate = new Date(event.startDate + 'T00:00:00');
+                    const eventStartYear = eventStartDate.getFullYear();
+                    const eventStartMonth = eventStartDate.getMonth();
+                    const startMonth = currentHalf * 6;
+                    const endMonth = startMonth + 5;
+                    return eventStartYear === currentYear && eventStartMonth >= startMonth && eventStartMonth <= endMonth;
+                });
+                const lanesByDay = {};
+                const sortedEvents = [...visibleEvents].sort((a, b) => new Date(a.startDate) - new Date(b.startDate) || (new Date(b.endDate) - new Date(b.startDate)) - (new Date(a.endDate) - new Date(a.startDate)));
+                sortedEvents.forEach(event => {
+                    let laneIndex = 0;
+                    while (true) {
+                        let isLaneFree = true;
+                        for (let d = new Date(event.startDate + 'T00:00:00'); d <= new Date(event.endDate + 'T00:00:00'); d.setDate(d.getDate() + 1)) {
+                            const dateStr = d.toISOString().split('T')[0];
+                            if (lanesByDay[dateStr] && lanesByDay[dateStr][laneIndex]) {
+                                isLaneFree = false;
+                                break;
+                            }
+                        }
+                        if (isLaneFree) {
+                            event.lane = laneIndex;
+                            for (let d = new Date(event.startDate + 'T00:00:00'); d <= new Date(event.endDate + 'T00:00:00'); d.setDate(d.getDate() + 1)) {
+                                const dateStr = d.toISOString().split('T')[0];
+                                if (!lanesByDay[dateStr]) lanesByDay[dateStr] = [];
+                                lanesByDay[dateStr][laneIndex] = true;
+                            }
+                            break;
+                        }
+                        laneIndex++;
+                    }
+                });
+                sortedEvents.forEach(event => {
+                    const start = new Date(event.startDate + 'T00:00:00');
+                    const end = new Date(event.endDate + 'T00:00:00');
+                    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+                        const dateString = d.toISOString().split('T')[0];
+                        const cell = document.querySelector(`td[data-date="${dateString}"]`);
+                        if (!cell) continue;
+                        const eventList = cell.querySelector('.event-list');
+                        const eventBar = document.createElement('div');
+                        eventBar.className = 'event-bar';
+                        eventBar.dataset.eventId = event.id;
+                        eventBar.style.backgroundColor = event.color;
+                        const EVENT_BAR_HEIGHT = 22, EVENT_BAR_GAP = 2;
+                        eventBar.style.top = `${event.lane * (EVENT_BAR_HEIGHT + EVENT_BAR_GAP)}px`;
+                        const isEventStart = d.getTime() === start.getTime();
+                        if (isEventStart) {
+                            eventBar.textContent = event.name;
+                            eventBar.style.zIndex = '20';
+                        } else {
+                            eventBar.innerHTML = '&nbsp;';
+                            eventBar.style.zIndex = '10';
+                        }
+                        const isEventEnd = d.getTime() === end.getTime(), isWeekStart = d.getDay() === 0, isWeekEnd = d.getDay() === 6;
+                        let borderRadius = "0px";
+                        if ((isEventStart || isWeekStart) && (isEventEnd || isWeekEnd)) borderRadius = "4px";
+                        else if (isEventStart || isWeekStart) borderRadius = "4px 0 0 4px";
+                        else if (isEventEnd || isWeekEnd) borderRadius = "0 4px 4px 0";
+                        eventBar.style.borderRadius = borderRadius;
+                        eventBar.style.left = '1px';
+                        if (!isEventEnd && !isWeekEnd) eventBar.style.width = 'calc(100% + 2px)';
+                        else eventBar.style.width = 'calc(100% - 2px)';
+                        eventBar.addEventListener('click', (e) => { e.stopPropagation(); openModalForEvent(event.id); });
+                        eventList.appendChild(eventBar);
+                    }
+                });
+            };
+
+            // --- モーダル処理 ---
+            const openModalForDate = (date) => { eventForm.reset(); modalTitle.textContent = 'イベントを新規作成'; eventIdInput.value = ''; startDateInput.value = date; endDateInput.value = date; eventColorInput.value = '#3b82f6'; deleteEventBtn.style.display = 'none'; eventModal.classList.remove('hidden'); };
+            const openModalForEvent = (id) => { const event = allEvents.find(e => e.id === id); if (!event) return; modalTitle.textContent = 'イベントを編集'; eventIdInput.value = event.id; eventNameInput.value = event.name; startDateInput.value = event.startDate; endDateInput.value = event.endDate; eventColorInput.value = event.color; deleteEventBtn.style.display = 'inline-block'; eventModal.classList.remove('hidden'); };
+            closeModalBtn.addEventListener('click', () => eventModal.classList.add('hidden'));
+            openBulkAddModalBtn.addEventListener('click', () => { bulkEventsText.value = ''; bulkAddErrors.classList.add('hidden'); bulkAddModal.classList.remove('hidden'); });
+            closeBulkModalBtn.addEventListener('click', () => bulkAddModal.classList.add('hidden'));
+
+            // --- データ操作 (CRUD) ---
+            eventForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const id = eventIdInput.value;
+                const eventData = { name: eventNameInput.value, startDate: startDateInput.value, endDate: endDateInput.value, color: eventColorInput.value };
+                if (new Date(eventData.endDate) < new Date(eventData.startDate)) { showToast('終了日は開始日より後に設定してください。'); return; }
+                if (isFirebaseEnabled) {
+                    try {
+                        if (id) { await updateDoc(doc(db, 'calendars', calendarId, 'events', id), eventData); showToast('イベントを更新しました。'); }
+                        else { await addDoc(collection(db, 'calendars', calendarId, 'events'), eventData); showToast('イベントを追加しました。'); }
+                    } catch (err) { console.error("Update/Add failed:", err); showToast('エラーが発生しました。', true); }
+                } else {
+                    if (id) { const index = allEvents.findIndex(ev => ev.id === id); allEvents[index] = { id, ...eventData }; }
+                    else { allEvents.push({ id: Date.now().toString(), ...eventData }); }
+                    saveEventsToLocalStorage(); renderEvents();
+                }
+                eventModal.classList.add('hidden');
+            });
+            deleteEventBtn.addEventListener('click', async () => {
+                const id = eventIdInput.value;
+                showConfirm('イベントの削除', 'このイベントを本当に削除しますか？', async () => {
+                    if (isFirebaseEnabled) {
+                        try { await deleteDoc(doc(db, 'calendars', calendarId, 'events', id)); showToast('イベントを削除しました。'); } catch (err) { console.error("Delete failed:", err); showToast('エラーが発生しました。', true); }
+                    } else { allEvents = allEvents.filter(e => e.id !== id); saveEventsToLocalStorage(); renderEvents(); }
+                    eventModal.classList.add('hidden');
+                });
+            });
+            applyBulkAddBtn.addEventListener('click', async () => {
+                bulkAddErrors.classList.add('hidden'); const text = bulkEventsText.value.trim(); if (!text) return;
+                const lines = text.split('\n'); const newEvents = []; const errorLines = [];
+                lines.forEach((line, index) => { if (!line.trim()) return; const parts = line.split(','); if (parts.length < 3) { errorLines.push(`行 ${index + 1}: 項目不足`); return; } const name = parts[0].trim(); const startDate = parts[1].trim(); const endDate = parts[2].trim(); const color = parts.length > 3 ? parts[3].trim() : '#3b82f6'; if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || new Date(endDate) < new Date(startDate)) { errorLines.push(`行 ${index + 1}: 形式が不正です`); return; } newEvents.push({ name, startDate, endDate, color }); });
+                if (errorLines.length > 0) { bulkAddErrors.innerHTML = '<strong>エラー:</strong><br>' + errorLines.join('<br>'); bulkAddErrors.classList.remove('hidden'); return; }
+                if (isFirebaseEnabled) {
+                    const batch = writeBatch(db);
+                    newEvents.forEach(event => { const newEventRef = doc(collection(db, 'calendars', calendarId, 'events')); batch.set(newEventRef, event); });
+                    try { await batch.commit(); showToast(`${newEvents.length}件のイベントを追加しました。`); } catch (err) { console.error("Bulk add failed:", err); showToast('一括追加中にエラーが発生しました。', true); }
+                } else { newEvents.forEach(event => allEvents.push({ id: Date.now().toString() + Math.random(), ...event })); saveEventsToLocalStorage(); renderEvents(); }
+                bulkAddModal.classList.add('hidden');
+            });
+            clearAllBtn.addEventListener('click', () => {
+                showConfirm('全イベント削除', 'このカレンダーの全てのイベントを本当に削除しますか？この操作は元に戻せません。', async () => {
+                    if (isFirebaseEnabled) {
+                        try {
+                            const eventsCollection = collection(db, 'calendars', calendarId, 'events');
+                            const snapshot = await getDocs(eventsCollection);
+                            const batch = writeBatch(db);
+                            snapshot.docs.forEach(d => batch.delete(d.ref));
+                            await batch.commit();
+                            showToast('全てのイベントを削除しました。');
+                        } catch (err) { console.error("Clear all failed:", err); showToast('削除中にエラーが発生しました。', true); }
+                    } else { allEvents = []; saveEventsToLocalStorage(); renderEvents(); }
+                });
+            });
+
+            // --- ナビゲーション ---
+            function updatePeriod(year, half) {
+                currentYear = year; currentHalf = half;
+                if (!isFirebaseEnabled) { loadEventsFromLocalStorage(); }
+                generateCalendar(currentYear, currentHalf);
+            }
+            prevPeriodBtn.addEventListener('click', () => { let newHalf = currentHalf - 1; let newYear = currentYear; if (newHalf < 0) { newHalf = 1; newYear--; } updatePeriod(newYear, newHalf); });
+            nextPeriodBtn.addEventListener('click', () => { let newHalf = currentHalf + 1; let newYear = currentYear; if (newHalf > 1) { newHalf = 0; newYear++; } updatePeriod(newYear, newHalf); });
+            
+            // --- 初期化処理 ---
+            isFirebaseEnabled = await setupFirebase();
+            if (isFirebaseEnabled) {
+                setupRealtimeListener();
+            } else {
+                updateStatus('オフラインモード', true);
+                loadEventsFromLocalStorage();
+                generateCalendar(currentYear, currentHalf);
+                loadingOverlay.classList.add('opacity-0', 'pointer-events-none');
+            }
+        });
+    </script>
+</body>
+</html>
+
